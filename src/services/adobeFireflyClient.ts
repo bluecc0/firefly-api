@@ -188,7 +188,11 @@ export async function adobeFireflyGenerateImage(opts: {
 }): Promise<{ url: string; b64_json?: string; latest: unknown }> {
   const fetchImpl = opts.fetchImpl || fetch;
   const { spec } = resolveAdobeImageModel(opts.model);
-  const aspectRatio = normalizeAdobeAspectRatio(opts.aspectRatio ?? opts.size, "1:1");
+  // Keep an explicit "auto" so GPT Image 2.5/2.6 can omit size like the web does (model picks the ratio).
+  const aspectRatio =
+    String(opts.aspectRatio ?? "").trim().toLowerCase() === "auto"
+      ? "auto"
+      : normalizeAdobeAspectRatio(opts.aspectRatio ?? opts.size, "1:1");
   const outputResolution = normalizeAdobeOutputResolution(opts.quality, opts.size);
   const payload = buildAdobeImagePayload({
     prompt: opts.prompt,
