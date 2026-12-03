@@ -37,6 +37,8 @@ export type AdobeFireflyImageModelId =
   | "gpt-image"
   | "gpt-image-2"
   | "gpt-image-1.5"
+  | "gpt-image-2.5-sunburst"
+  | "gpt-image-2.6-aurora"
   | "flux-2"
   | "flux-pro"
   | "flux-ultra"
@@ -105,6 +107,18 @@ export const ADOBE_FIREFLY_IMAGE_MODELS: Record<
   "gpt-image-1.5": {
     upstreamModelId: "gpt-image",
     upstreamModelVersion: "1.5",
+    family: "gpt-image",
+  },
+  // GPT Image 2.5 Sunburst — firefly.adobe.com sends modelVersion "gpt-image-2.5-prism" (DevTools capture 2026-11)
+  "gpt-image-2.5-sunburst": {
+    upstreamModelId: "gpt-image",
+    upstreamModelVersion: "gpt-image-2.5-prism",
+    family: "gpt-image",
+  },
+  // GPT Image 2.6 Aurora — featureId firefly_3p:external:gpt_image_2_6_aurora (DevTools capture 2026-11)
+  "gpt-image-2.6-aurora": {
+    upstreamModelId: "gpt-image",
+    upstreamModelVersion: "gpt-image-2.6-aurora",
     family: "gpt-image",
   },
   "flux-2": {

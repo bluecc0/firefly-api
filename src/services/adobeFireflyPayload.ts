@@ -100,6 +100,13 @@ export function resolveAdobeImageModel(model: string): {
       spec: ADOBE_FIREFLY_IMAGE_MODELS["nano-banana"],
     };
   }
+  // 2.5 / 2.6 must match before the generic "gpt-image-2" branch, which would swallow them.
+  if (raw.includes("2.6") || raw.includes("aurora")) {
+    return { id: "gpt-image-2.6-aurora", spec: ADOBE_FIREFLY_IMAGE_MODELS["gpt-image-2.6-aurora"] };
+  }
+  if (raw.includes("2.5") || raw.includes("sunburst") || raw.includes("prism")) {
+    return { id: "gpt-image-2.5-sunburst", spec: ADOBE_FIREFLY_IMAGE_MODELS["gpt-image-2.5-sunburst"] };
+  }
   if (raw.includes("gpt-image-1.5") || raw.includes("gpt-image1.5")) {
     return {
       id: "gpt-image-1.5",
@@ -214,6 +221,22 @@ export function resolveAdobeVideoModel(model: string): {
  * the SPA often defaults to 3, but detail is critical for GPT Image 2 output quality.
  * Explicit low/medium still honor the caller's choice.
  */
+// GPT Image 2K pixel sizes per ratio (the 11 ratios offered by the Firefly web picker).
+// Rule seen on the web: 1:1 = 2048x2048; every other ratio has its long side at 2560 and the short side
+// floored to a multiple of 16. Confirmed from DevTools captures (2026-12-01): 1:1, 4:5, 3:4, 21:9.
+// The remaining ratios follow the same rule but are NOT captured yet.
+// Sizes other than the web's are billed differently: 21:9 at 3024x1296 cost 30 credits per image,
+// while the web's 2560x1088 is billed like any other 2K image.
+const GPT_2K_PIXELS: Record<string, [number, number]> = {
+  "21:9": [2560, 1088], "16:9": [2560, 1440], "3:2": [2560, 1696], "4:3": [2560, 1920], "5:4": [2560, 2048],
+  "1:1": [2048, 2048], "4:5": [2048, 2560], "3:4": [1920, 2560], "2:3": [1696, 2560], "9:16": [1440, 2560], "9:21": [1088, 2560],
+};
+
+function gptPixels2K(ratio: string): { width: number; height: number } {
+  const [width, height] = GPT_2K_PIXELS[ratio] ?? GPT_2K_PIXELS["1:1"];
+  return { width, height };
+}
+
 function gptDetailLevel(quality: unknown): number {
   // Live firefly.adobe.com default for gpt-image is detailLevel 3 (medium).
   const q = String(quality ?? "medium")
@@ -268,6 +291,14 @@ export function buildAdobeImagePayload(opts: {
         ...genSettings,
       },
     };
+    // 2.5 Sunburst / 2.6 Aurora: the web sends an explicit top-level size and no modelSpecificPayload.
+    // Only the web's 2K sizes are captured so far (GPT_2K_PIXELS), so they are used for every resolution;
+    // detailLevel still follows the requested quality.
+    if (/^gpt-image-2\.[56]/.test(opts.modelSpec.upstreamModelVersion)) {
+      // aspect_ratio "auto": web sends no size at all and lets the model pick the ratio.
+      if (opts.aspectRatio !== "auto") payload.size = gptPixels2K(ratio);
+      delete payload.modelSpecificPayload;
+    }
     if (opts.sourceImageIds?.length) {
       // gpt-image subject references (mask path uses separate mask blob when present).
       payload.generationMetadata = { module: "image2image", submodule: "ff-image-generate" };

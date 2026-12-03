@@ -10,6 +10,7 @@ import {
   handleUsage,
   handleVideoGeneration,
 } from "./handlers/mediaHandlers.ts";
+import { ensureAdobeFireflySession } from "./services/adobeFireflySession.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const UI_HTML_PATH = resolve(__dirname, "../public/index.html");
@@ -234,4 +235,12 @@ server.listen(config.port, config.host, () => {
   console.log(
     `   Adobe credentials: ${config.adobeToken || config.adobeCookie ? "configured" : "NOT SET (set ADOBE_FIREFLY_TOKEN in .env or pass X-Adobe-Token header)"}`
   );
+  // Resolve the JWT at boot (cached one if still valid, else cookie exchange) so a dead
+  // cookie shows up here instead of on the first request.
+  const credentials = buildAdobeCredentials(config);
+  if (credentials) {
+    ensureAdobeFireflySession({ credentials, allowBrowserRefresh: false, log: { info: console.log } })
+      .then((s) => console.log(`   Adobe JWT ready, expires ${new Date(s.tokenExpiresAt).toISOString()}`))
+      .catch((err) => console.error(`   Adobe JWT NOT ready: ${err instanceof Error ? err.message : err}`));
+  }
 });
