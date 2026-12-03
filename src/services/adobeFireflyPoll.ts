@@ -41,6 +41,7 @@ export async function pollAdobeJob(opts: {
   let latest: unknown = {};
   let accessToken = opts.accessToken;
   let authRefreshAttempted = false;
+  let pollErrorDetailLogged = false;
 
   while (Date.now() < deadline) {
     attempt += 1;
@@ -101,6 +102,25 @@ export async function pollAdobeJob(opts: {
 
     if (!pollResp.ok) {
       const text = await pollResp.text().catch(() => "");
+      // Adobe marks a finished-but-rejected job on the error response itself, e.g. 451 +
+      // x-task-status: FAILED + {"error_code":"image_unsafe"} when the output filter blocks the
+      // image. That verdict never changes, so polling on only burns the caller's timeout.
+      if (isAdobeJobFailed(pollResp.headers.get("x-task-status") || "")) {
+        let code = "job_failed";
+        let message = text;
+        try {
+          const parsed = JSON.parse(text) as { error_code?: unknown; message?: unknown };
+          if (typeof parsed.error_code === "string" && parsed.error_code) code = parsed.error_code;
+          if (typeof parsed.message === "string" && parsed.message) message = parsed.message;
+        } catch {
+          /* non-JSON body: keep the raw text */
+        }
+        throw new AdobeFireflyError(
+          `Adobe Firefly ${opts.kind} job failed (${pollResp.status} ${code}): ${sanitizeErrorMessage(message.slice(0, 300))}`,
+          422,
+          code
+        );
+      }
       if (
         pollResp.status === 408 ||
         pollResp.status === 429 ||
@@ -108,7 +128,18 @@ export async function pollAdobeJob(opts: {
         pollResp.status >= 500 ||
         isAdobeTransientSubmitError(pollResp.status, text)
       ) {
-        opts.log?.info?.("ADOBE-FIREFLY", `poll temporary ${pollResp.status}, attempt #${attempt}`);
+        // Body + headers once per job: a 451 that never clears is Adobe's verdict on the job, and
+        // without this the reason is thrown away.
+        let detail = "";
+        if (!pollErrorDetailLogged) {
+          pollErrorDetailLogged = true;
+          const headers: Record<string, string> = {};
+          pollResp.headers.forEach((v, k) => {
+            if (!/cookie|authorization/i.test(k)) headers[k] = v.slice(0, 200);
+          });
+          detail = ` | url=${opts.pollUrl.split("?")[0]} | headers=${JSON.stringify(headers)} | body=${sanitizeErrorMessage(text.slice(0, 1500)) || "(empty)"}`;
+        }
+        opts.log?.info?.("ADOBE-FIREFLY", `poll temporary ${pollResp.status}, attempt #${attempt}${detail}`);
         await sleep(interval);
         continue;
       }
