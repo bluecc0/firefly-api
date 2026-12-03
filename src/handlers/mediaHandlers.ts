@@ -186,12 +186,24 @@ export async function handleImageGeneration(
       log: logger,
     });
 
+    // Also return b64_json so clients don't depend on the presigned link or on the stored history item
+    // (which cleanGenerationHistory in adobeFireflyHistory.ts may delete). If the download fails, the url
+    // alone is still returned.
+    let b64_json: string | undefined;
+    try {
+      const img = await fetch(result.url, { signal: AbortSignal.timeout(60_000) });
+      if (img.ok) b64_json = Buffer.from(await img.arrayBuffer()).toString("base64");
+      else logger.error("IMAGE", `downloading the image for b64_json failed: HTTP ${img.status}, returning url only`);
+    } catch (e) {
+      logger.error("IMAGE", `downloading the image for b64_json failed: ${e instanceof Error ? e.message : e}, returning url only`);
+    }
+
     return {
       status: 200,
       body: {
         created: Math.floor(Date.now() / 1000),
         model: resolvedId,
-        data: [{ url: result.url }],
+        data: [{ url: result.url, ...(b64_json ? { b64_json } : {}) }],
       },
     };
   } catch (err) {
