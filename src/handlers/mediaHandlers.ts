@@ -2,7 +2,6 @@ import {
   AdobeFireflyError,
   adobeFireflyGenerateImage,
   adobeFireflyGenerateVideo,
-  resolveAdobeAccessToken,
   resolveAdobeImageModel,
   resolveAdobeSourceImageIds,
   resolveAdobeVideoModel,
@@ -124,11 +123,13 @@ export async function handleUsage(credentials: AdobeCredentialsInput | null): Pr
       body: { error: { message: "No Adobe Firefly credentials configured. Set ADOBE_FIREFLY_TOKEN or pass X-Adobe-Token." } },
     };
   }
-  const usage = await getAdobeFireflyUsage(
-    credentials.apiKey,
-    credentials.accessToken,
-    credentials.providerSpecificData ?? null
-  );
+  // Go through the session cache so the JWT is reused instead of re-exchanged per call.
+  const { accessToken } = await ensureAdobeFireflySession({
+    credentials,
+    log: logger,
+    allowBrowserRefresh: false,
+  });
+  const usage = await getAdobeFireflyUsage(accessToken);
   if ("message" in usage) {
     return { status: 400, body: { error: { message: usage.message } } };
   }
@@ -219,7 +220,11 @@ export async function handleImageUpscale(
   }
 
   try {
-    const accessToken = await resolveAdobeAccessToken(credentials);
+    const { accessToken } = await ensureAdobeFireflySession({
+      credentials,
+      log: logger,
+      allowBrowserRefresh: false,
+    });
     const sessionCookie =
       credentials.providerSpecificData?.cookie ||
       (credentials.apiKey?.includes(";") ? credentials.apiKey : undefined);

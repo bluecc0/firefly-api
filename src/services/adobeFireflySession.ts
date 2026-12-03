@@ -658,14 +658,12 @@ export async function ensureAdobeFireflySession(
   const fetchImpl = opts.fetchImpl || fetch;
   let accessToken = "";
   let cookie = "";
-  let pasteHadUserJwt = false;
 
   // Prefer JWT from the live paste (authoritative for this request)
   for (const b of blobs) {
     const tok = extractAdobeCredentialToken(b);
     if (looksLikeAdobeJwt(tok) && isAdobeUserAccessToken(tok)) {
       accessToken = tok;
-      pasteHadUserJwt = true;
       break;
     }
   }
@@ -684,7 +682,6 @@ export async function ensureAdobeFireflySession(
     (!accessToken || pastedExpiresAt - Date.now() < JWT_REFRESH_SKEW_MS)
   ) {
     accessToken = cached.accessToken;
-    pasteHadUserJwt = false;
   }
 
   // Cookie blob
@@ -702,11 +699,11 @@ export async function ensureAdobeFireflySession(
   if (!cookie && cached?.cookie) cookie = cached.cookie;
   if (cached?.cookie && cookie) cookie = mergeAdobeCookieHeaders(cached.cookie, cookie);
 
-  // Cookie-only or near-expiry JWT → try IMS exchange (needs real IMS cookies on adobelogin.com)
+  // No JWT, or one within JWT_REFRESH_SKEW_MS of expiry → IMS cookie exchange. A pasted or
+  // cached JWT with more time left is reused as-is.
   const tokenExpiresAt = accessToken ? estimateAdobeTokenExpiry(accessToken) : 0;
   const needJwtRefresh =
     !accessToken ||
-    !pasteHadUserJwt ||
     (tokenExpiresAt > 0 && tokenExpiresAt - Date.now() < JWT_REFRESH_SKEW_MS);
 
   if (needJwtRefresh && cookie) {
